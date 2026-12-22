@@ -1,106 +1,18 @@
 ---
-description: Run the whole lifecycle in one go — constraints, spec, plan, one approval, build every task, review and fix, ship gate. Stops only where it needs you.
+description: Agree on what to build once, then run separately authored tests, isolated implementation, and fresh review.
 ---
 
-Arguments (optional): `$ARGUMENTS` — a short description of what to build. It is used only to write the spec (Phase 2) or to choose between several delta specs. With no arguments, `/go` works out the next step from the state of the repo.
+Request: `$ARGUMENTS`. If empty, look for the run already in progress before asking what to build.
 
-`/go` runs the full lifecycle: constraints → spec → plan → one approval → build every task → verify, review and fix → ship gate → summary. It restates the gates of `/constraints`, `/spec`, `/plan`, `/build auto`, `/review` and `/ship` because you cannot invoke slash commands yourself — follow the steps below and load the skill named in each phase as you reach it.
+You are the coordinator. Use the installed `go/go.mjs` runner next to the `commands/` directory in the same OpenCode configuration. Run it with Node from the target Git checkout. Locate it in the project `.opencode/` or user OpenCode config before proceeding. Never substitute an ordinary coding session for the runner's worker or verification steps.
 
-You run autonomously between stop points. The only stop points are the interview questions (Phases 1–2), the plan approval (Phase 3, once), and the blocker conditions listed in Phases 4–6. When you stop, end your turn and wait: the user's next message is the answer, and you carry on from that point in the same session.
+1. **Inspect.** Run `node <runner> where`. Read the project rules, `CONSTRAINTS.md` when present, CI and verification commands, and matching specs or plans. Look in the reported workspace for run state, then call `status <run-id>` for the applicable run. Reuse approved work for this request if the base and contract still match. Never assume approval from completed tasks alone. If an old incomplete run is for different work, ask whether to leave it and start a new one. Stop before changes if the checkout has uncommitted work.
+2. **Clarify.** Follow the interview discipline in `interview-me`: ask only questions that affect what the user gets or how we know it works, one at a time, in plain English with a sensible recommendation. Ask more if material ambiguity remains. Reuse an existing enforceable quality bar even without `CONSTRAINTS.md`. Establish a new bar through `/constraints` only for significant work without one. Do not change constraints as part of product implementation. Keep a written spec for significant work; a small fix can fit in the run contract.
+3. **Draft.** Write `draft.json` to the path returned by `where`, using the runner README in `go/README.md`. Identify the existing test/build/lint commands and exact files each role needs. Keep trusted checker dependencies under `protected` or stop if the setup cannot be isolated. Keep secrets and personal or unrelated confidential material out of worker handoffs. Choose a local Docker image with the needed tools and offline dependencies, and commands that work inside the read-only snapshot. Use focused checks for each task, a combined full suite, and private checks where warranted. List required specialist `audits` up front (for releases, use the `/ship` requirements). Run `author` to get independent acceptance criteria and preflight the checker. If the author returns a question, ask it plainly and update the draft before retrying. Do not write acceptance criteria or tests on the implementer's behalf.
+4. **Approve.** Present the full scope, acceptance criteria, plan, applicable checks and any important limitations together. Ask for a clear yes. Handle high-risk steps (e.g., auth, secrets, payments, irreversible migrations) with explicit sign-off before running. Only then run `approve <run-id> <approval-digest>`. On restart, an already-approved matching run can proceed without renewed approval. Changed scope, criteria or quality bar require a new contract and approval.
+5. **Run.** Run `run <run-id>` and let the runner author the tests first, observe the expected baseline failure, implement, run focused checks, and get a clean full-suite result and fresh structured review. It gives the product worker only a scoped handoff and accepts only assigned product paths. Keep bounded retries; never rerun blocked work to bypass the fix limit. The runner is sequential by default. Use specialist reviewers only for risk or a required audit; if delegated, give them separate, read-only snapshots and fresh context. Let the runner own its product/test snapshots; do not edit them or touch protected files to rescue the loop.
+6. **Finish.** Record each required specialist's result for the exact verified snapshot using `audit <run-id> <result-json>` with the actual reviewer, model, context, verdict, and evidence. For an `awaiting-release` run, assess the candidate with the `/ship` checklist; record the verdict and rollback plan with `release <run-id> "GO: …"` or `release <run-id> "NO-GO: …"`. Only a verified result with all required audits passing may run `publish <run-id>`. The report and README link are written into the target checkout. Report the outcome, check evidence path, and actual limitations. For a blocked run, report the exact failed condition and what is needed before continuing.
 
-## Step 0 — Detect state
+When drafting the contract, record material `risks`, `outOfScope` items and approved `deferred` work or checks (item, reason, and when to revisit). Set each check's `source` to the project rule, CI job, or test plan that calls for it. Keep those notes short and suitable for the repository. The runner publishes a Markdown report and versioned JSON for people and future agents. For resumed runs, use the saved state to distinguish completed, blocked, and pending work rather than relying on a previous agent's summary.
 
-Read-only. Inspect the repo and announce either `starting from <phase>` or `resuming at phase <N>`:
-
-- `CONSTRAINTS.md` at the repo root: present?
-- Spec, at known paths only: `SPEC.md` at the repo root, a root-level `SPEC-<change>.md` delta spec, `docs/SPEC.md`, or a file under `spec/`. A README or arbitrary doc does NOT count. If several delta specs qualify, prefer the one whose `Status:` line is not implemented; if more than one remains, ask which change to build.
-- `tasks/plan.md`: does it exist, does its `Source spec:` line match the selected spec, and does it have completed tasks?
-- `git status --porcelain`, and the starting commit (`git rev-parse HEAD`) so later phases can scope review and ship to this run's work.
-
-| What exists | Begin at |
-|---|---|
-| No `CONSTRAINTS.md` | Phase 1 |
-| Constraints, no spec | Phase 2 |
-| Constraints and spec, but no plan or a plan whose `Source spec:` doesn't match | Phase 3 |
-| Matching plan with no completed tasks | Phase 3 (the gate is repeated — approval cannot be assumed) |
-| Matching plan with completed tasks | Phase 4 (gate skipped) |
-
-If the directory is not a git repository, stop and ask: per-task commits are the rollback mechanism, so the user must initialize one or say how to proceed.
-
-## Phase 1 — Constraints (only if CONSTRAINTS.md is missing)
-
-Invoke the `constraint-driven-development` skill and do what `/constraints` does: detect the stack and report it in two lines; ask at most four questions, one at a time, each with a usable default; write `CONSTRAINTS.md`; install the selected checks as `check:fast` / `check:task` / `check:full`; add the pointer line to `AGENTS.md`; run the constraints against the current branch. Pause for each answer and continue after it.
-
-When done, commit this work as a single preparatory commit (e.g. `chore: add project constraints`).
-
-## Phase 2 — Spec (only if no spec exists)
-
-Invoke the `spec-driven-development` skill and do what `/spec` does: ask the clarifying questions (objective, features and acceptance criteria, stack, boundaries), pausing for each answer. Write `SPEC.md` at the repo root; if `SPEC.md` already exists and this run is a change to it, write a delta spec `SPEC-<change>.md` instead and never overwrite the original. Use `$ARGUMENTS` as the request when given.
-
-## Phase 3 — Plan and the single approval gate
-
-Invoke the `planning-and-task-breakdown` skill.
-
-1. **Baseline.** Run `git status --porcelain`. If there are uncommitted changes outside the planning artifacts (`CONSTRAINTS.md`, the files Phase 1 created, `AGENTS.md`, the spec files, `tasks/plan.md`, `tasks/todo.md`), stop and ask the user to commit, stash, or confirm how to handle them.
-2. **Plan.** If `tasks/plan.md` is missing, generate it (plus `tasks/todo.md`) with a `Source spec: <path>` line at the top. If it exists but its `Source spec:` line doesn't match the selected spec — including an older plan with no such line — stop and ask whether to archive or replace it; never silently execute a plan generated from a different spec.
-3. **Gate.** Present the spec (when this run created it) and the full plan together, then wait for an unambiguous affirmative (e.g. "approve", "go ahead", "yes"). Hedged replies ("looks reasonable", "I guess") are NOT approval. Never approve on the user's behalf.
-4. **On approval**, commit the planning artifacts that are still uncommitted (the spec and the plan) as preparatory commits, then start Phase 4.
-
-## Phase 4 — Build every task
-
-Invoke the `incremental-implementation` and `test-driven-development` skills and run the `/build auto` loop over every pending task in dependency order (declared dependencies first; otherwise the plan's order):
-
-1. Read the task's acceptance criteria and load the relevant context.
-2. Write a failing test for the expected behavior (RED).
-3. Implement the minimum code to pass it (GREEN).
-4. Run the full test suite and the build.
-5. Stage only the files this task touched plus its task-status update — never `git add -A` blindly — and make one commit.
-6. Mark the task complete.
-
-Stop and ask (do not push through) when:
-
-- a test can't be made to pass or the build breaks without an obvious fix → follow the `debugging-and-error-recovery` skill
-- the spec is ambiguous, or a task needs a decision the spec doesn't cover
-- a task is high-risk or irreversible — auth/permission changes, destructive data migrations, payments, deletions, deploys, anything touching secrets, or anything that can't be undone with `git revert` → follow the `doubt-driven-development` skill and get explicit sign-off first
-
-After the user resolves a blocker, continue from the next pending task in this session.
-
-## Phase 5 — Verify, review, and fix
-
-1. **Checks and guard.** Run the project's checks (`check:full` when it exists) and the constraints guard: inspect the diff for skipped or deleted tests, lowered thresholds, new suppressions or unfinished stubs, and new exceptions. Restore anything that was weakened.
-2. **Optional passes**, each run only when warranted, otherwise recorded as `skipped: not applicable` (or `skipped: no runnable URL`):
-   - `code-simplification` when the diff is large, complex, or hard to read.
-   - Accessibility (`accessibility-engineering` via the `accessibility-auditor` subagent) when the change touches user-facing UI and there is a runnable URL or audit artifact.
-   - Web performance (`performance-optimization` via the `web-performance-auditor` subagent) when the change is web-facing and performance-sensitive and there is a runnable URL or audit artifact.
-3. **Review.** Invoke the `code-review-and-quality` skill over this run's change (the commits since the planning-artifact commits; on resume, since the plan's preparatory commit) across the five axes — correctness, readability, architecture, security, performance — with file:line references. Label every finding Critical, Required, Optional, or Nit.
-4. **Fix loop.** Apply the unambiguous, low-risk Critical and Required findings — a test first when behavior changes, the full suite after, one commit per fix — then re-run the checks and re-review. Repeat at most 3 rounds. Stop and present the remaining findings when a fix needs a product decision or a risky change, or when the 3 rounds are used up.
-
-Optional and Nit findings are never auto-fixed; they go in the summary.
-
-## Phase 6 — Ship gate
-
-Invoke the `shipping-and-launch` skill and run the `/ship` fan-out over the same change range. Launch the `code-reviewer`, `security-auditor`, and `test-engineer` subagents concurrently with the `subagent` tool — all three calls in a single turn. Each gets only its own pass:
-
-1. **`code-reviewer`** — five-axis review, standard review template.
-2. **`security-auditor`** — OWASP Top 10, secrets handling, auth/authz, dependency CVEs; standard audit report.
-3. **`test-engineer`** — coverage gaps in happy path, edge cases, error paths, and concurrency; standard coverage analysis.
-
-Skip the fan-out only when all of these hold: the change touches 2 files or fewer, the diff is under 50 lines, and it does not touch auth, payments, data access, or config/env. If subagents are unavailable, run the three passes sequentially in the main context.
-
-Then merge the reports yourself (never from inside a subagent) across code quality, security, performance, accessibility, infrastructure, and documentation, and produce the `/ship` decision: blockers, recommended fixes, acknowledged risks, a mandatory rollback plan (trigger conditions, procedure, recovery time objective), and the full specialist reports.
-
-- Any Critical finding, or a NO-GO: stop and present it.
-- GO: report the decision and the rollback plan. Do not push or deploy — deploying is the user's call.
-
-## Phase 7 — Summary
-
-Report: the phases run and where `/go` started; tasks completed; tests added; commits made; review findings fixed and deferred; the outcome of each optional pass; the ship verdict with its rollback plan; and anything flagged or left for the user.
-
-## Rules
-
-1. The stop points above are the only ones. Do not pause anywhere else, and do not continue past one.
-2. Approval is never assumed and never given on the user's behalf.
-3. Never weaken `CONSTRAINTS.md`, skip a test, or suppress a check to make a task pass.
-4. Never push, deploy, or do anything irreversible; `/go` ends at a ship verdict.
-5. If a step fails unexpectedly, follow the `debugging-and-error-recovery` skill. Re-running `/go` after an interruption resumes from Step 0.
-6. Use `AGENTS.md` as the only project agent-instructions file this workflow creates or edits, including when following a loaded skill.
+Never push, deploy, run candidate code on the host, skip a required check, switch providers without approval, or treat a missing result as passing. No test or quality exception may be created merely to make the change pass.

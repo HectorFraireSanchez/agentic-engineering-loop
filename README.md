@@ -31,8 +31,8 @@ branch). `/go` and `$go` are not upstream — they were built on top of the same
 6. **Copied the shared workflow skills** from `~/.agents/skills`, including their scripts and
    references. The bundled project-instructions guidance uses `AGENTS.md`. The accessibility skill
    refers to the bundled OpenCode persona by name rather than relying on the upstream directory layout.
-7. **Wrote `/go` and `$go`** — one command that runs constraints → spec → plan → one approval →
-   every task → review and fix → ship gate, stopping only where it needs a human decision.
+7. **Wrote `/go` and `$go`** — a single entry point for planning, approval, implementation, and review.
+    The OpenCode edition now uses isolated workers and records verification in the target repo.
 8. **Verified** (results at the end of this file).
 
 The original install added the command, subagent, and Codex skill files listed below. OpenCode and
@@ -45,6 +45,7 @@ Codex discover them from their folders without entries in `opencode.json` or `co
 | What | Editable copy in this repository | Active per-user location |
 |---|---|---|
 | OpenCode commands | [`opencode/commands/`](opencode/commands/) | `~/.config/opencode/commands/` |
+| OpenCode `/go` runner | [`opencode/go/`](opencode/go/) | `~/.config/opencode/go/` |
 | OpenCode subagents | [`opencode/agents/`](opencode/agents/) | `~/.config/opencode/agents/` |
 | Codex command skills | [`codex/skills/`](codex/skills/) | `~/.codex/skills/` |
 | Shared workflow skills | [`skills/`](skills/) | `~/.agents/skills/` |
@@ -70,7 +71,7 @@ editing and installation sources. Editing them does not update the active versio
 | `a11y.md` | `/a11y` | skill `accessibility-engineering` + subagent `accessibility-auditor` |
 | `webperf.md` | `/webperf` | subagent `web-performance-auditor` |
 | `ship.md` | `/ship` | skill `shipping-and-launch` + subagents `code-reviewer`, `security-auditor`, `test-engineer` in parallel |
-| `go.md` | `/go`, `/go <what to build>` | all of the above, restated in one command |
+| `go.md` | `/go`, `/go <what to build>` | isolated `/go` runner, plus applicable lifecycle guidance |
 
 ### OpenCode subagents — `opencode/agents/`
 
@@ -113,8 +114,7 @@ such as Chrome DevTools MCP for browser tests or a project's test runner.
 
 Copy the file or folder you want from the repository to its corresponding location in the table
 above. For a skill, copy the **whole named folder** so its local references, scripts, and metadata
-stay together. To install both platforms from scratch, copy the contents of all four source
-directories into their matching destinations.
+stay together. The OpenCode `/go` command and runner must be installed together.
 
 For an existing skill, move its installed folder to a backup location outside the skill discovery
 directories before copying the replacement. This avoids keeping stale files from the old skill or
@@ -156,33 +156,26 @@ after replacing its skills.
 
 ---
 
-## `/go` and `$go` — the one-shot command
+## OpenCode `/go`: approve once, then verify
 
-`/go` (OpenCode) and `$go` (Codex) run the whole lifecycle in one command and stop only where they
-need you. Text after the command is an optional description of what to build; with none, the state of
-the repo decides the next phase.
+Run `/go <what to build>` in a clean Git checkout. OpenCode reuses the project's existing quality
+checks and asks only questions that affect the result or how to verify it. Approve the acceptance
+criteria, ordered tasks, file ownership, and checks together. Run `/go` again to resume an approved
+run whose contract still matches.
 
-- **How it decides where to start.** It inspects the repo for `CONSTRAINTS.md`, a spec (`SPEC.md`, a
-  root `SPEC-<change>.md`, `docs/SPEC.md`, or `spec/`), and `tasks/plan.md` with its `Source spec:`
-  line and completed tasks, then begins at the first phase that still has work: constraints, spec,
-  plan + approval, or build. Re-running it after an interruption resumes from there.
-- **One approval gate.** Interview questions for constraints and spec still pause for answers. After
-  that, the spec (when new) and the full plan are presented once; nothing is built until you approve
-  them clearly. Hedged replies are not approval. The gate is skipped on resume only when the approved
-  plan already has completed tasks.
-- **After the build loop.** It runs the project checks and the constraints guard, the optional passes
-  when they apply (code-simplify for a large or complex diff, a11y for UI changes, webperf for
-  performance-sensitive web changes; each is reported as skipped otherwise), a five-axis review, and
-  auto-fixes unambiguous low-risk Critical/Required findings for up to 3 rounds. Findings that need a
-  product decision stop for you.
-- **It ends at a ship verdict.** The `/ship` review runs and the result is a GO or NO-GO with a
-  rollback plan. It never pushes or deploys.
-- **Extra safeguard not in the original design:** if the directory is not a git repository, it stops
-  and asks, because per-task commits are its rollback mechanism.
+An independent worker authors the acceptance criteria and tests. A product worker proposes changes
+only to assigned product files. A fresh reviewer checks the integrated result, and the loop can make
+up to two repair attempts per task. Docker runs the actual checks in a separate read-only snapshot.
+A successful run updates the target README and writes Markdown and JSON records under `docs/verification/`.
+They capture the approved criteria, check provenance and results, who checked what, model usage when
+reported, and any agreed deferrals. Publication leaves changes in your checkout; release work also
+receives a pre-launch decision. `/go` never pushes or deploys.
 
-**How it composes the other commands.** `/go` and `$go` restate the gates of the commands above rather
-than calling them, because the agent cannot invoke a command from inside another one. If you change
-one of the individual commands, make the matching change in `go.md` and `go/SKILL.md`.
+See the [runner setup, limitations, and contract](opencode/go/README.md) and
+[verification of this adaptation](docs/verification/opencode-go.md).
+
+**Codex `$go`** uses its existing prompt-driven spec → plan → build → review → ship flow with
+one approval. It does not use the OpenCode runner.
 
 ---
 
@@ -205,6 +198,7 @@ To uninstall only `/go` and `$go`:
 
 ```powershell
 Remove-Item -LiteralPath "$env:USERPROFILE\.config\opencode\commands\go.md"
+Remove-Item -LiteralPath "$env:USERPROFILE\.config\opencode\go" -Recurse
 Remove-Item -LiteralPath "$env:USERPROFILE\.codex\skills\go" -Recurse
 ```
 
@@ -225,6 +219,7 @@ foreach ($name in $agentNames) {
     $agent = "$env:USERPROFILE\.config\opencode\agents\$name.md"
     if (Test-Path -LiteralPath $agent) { Remove-Item -LiteralPath $agent -WhatIf }
 }
+Remove-Item -LiteralPath "$env:USERPROFILE\.config\opencode\go" -Recurse -WhatIf
 ```
 
 The original adaptation reused `~/.agents/skills/`, so the uninstall above leaves shared skills
@@ -248,8 +243,7 @@ artifacts generated by the commands are separate from this installation. After u
   description of what to build. Other commands accept text and pass it to the agent.
 - **Upstream updates are not automatic.** These are snapshots of `main` as of 2026-12-20. If the
   upstream repo changes a command, edit the matching file by hand. TOML→Markdown conversion is
-  trivial: frontmatter `description` + body = the TOML `prompt` text. `/go` has no upstream, so it
-  only needs editing if you change one of the commands it restates.
+  trivial: frontmatter `description` + body = the TOML `prompt` text. `/go` and its runner are maintained here.
 - **Upstream license:** see [`LICENSE`](LICENSE) for the MIT notice from `addyosmani/agent-skills`.
 - **Tested:** in OpenCode, all 11 commands and 5 subagents are listed; `/build auto` and plain
   `/build` were run in an empty throwaway project and behaved as designed (loaded the right skills,
