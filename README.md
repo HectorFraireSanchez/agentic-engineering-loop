@@ -1,29 +1,60 @@
 # Agentic Engineering Loop
 
-**A local OpenCode workflow that turns one approved change into independently tested, reviewed, and documented code.**
+**Ask OpenCode for a bug fix or feature. Get back a tested code change and a report that shows how it was checked.**
 
-AI can write an implementation and still miss the requirement, especially if the same session writes the tests and judges its own work. This project separates those roles and puts the acceptance criteria, permitted edits, and verification gates under a deterministic runner. The result is a local Git change a human can inspect, with evidence of how it was checked.
+Agentic Engineering Loop is a `/go` command for OpenCode. You describe what should change and approve what the result must do. One AI session writes the tests, another writes the code, and a fresh session reviews both. A local Node.js runner enforces who may change which files, runs the checks in Docker, and puts the verified changes and reports in your Git working tree for inspection. `/go` does not push or deploy.
 
-[Reproduce the checks](#reproduce-the-checks) · [Engineering case study](docs/case-study.md) · [Verification report](docs/verification/opencode-go.md) · [Install and configure](docs/installation.md)
+The separation matters because the same session can misunderstand a requirement and write tests that confirm its own mistake. With `/go`, the implementer can read the tests but cannot edit them to make a failing check pass.
 
-## How `/go` works
+[Follow the loop](#the-loop-from-request-to-verified-change) · [Reproduce the checks](#reproduce-the-checks) · [Engineering case study](docs/case-study.md) · [Install and configure](docs/installation.md)
 
-```text
-Request → Independent acceptance criteria → Human approval
-        → Write tests → Observe expected failure → Implement
-        → Focused checks + full suite + applicable private checks
-        → Fresh review → Bounded repairs if needed
-        → Publish verified files + evidence into the local checkout
+## The loop from request to verified change
+
+```mermaid
+flowchart TD
+    Request["You describe a change with /go"] --> Plan["Coordinator drafts scope; independent author proposes acceptance criteria"]
+    Plan --> Approve["You approve the scope, criteria, and checks"]
+    Approve --> Tests["Test author writes tests for the next task"]
+    Tests --> Baseline["Runner checks the tests against existing code in Docker"]
+    Baseline -->|Baseline matches expectations| Code["Implementer changes assigned product files"]
+    Baseline -->|Unexpected result| Stop["Stop and report the blocker"]
+    Code --> Focus["Runner runs focused and applicable private checks"]
+    Focus -->|Failed checks| Code
+    Focus -->|Pass; more tasks| Tests
+    Focus -->|Pass; all tasks done| Suite["Runner checks the combined change: focused checks, full suite, and applicable private checks"]
+    Suite --> Review["Fresh reviewer examines the code, tests, and results"]
+    Review -->|Repairable blocker| Repair["Owning role repairs code or tests"]
+    Repair -->|Focused checks pass| Suite
+    Repair -->|Focused checks fail| Stop
+    Review -->|Unresolved blocker| Stop
+    Review -->|Checks pass; no blocking findings| Gates["Pass any required audits or release gate"]
+    Gates -->|All requirements met| Done["Copy verified files and Markdown and JSON reports to the local checkout"]
+    Gates -->|Blocked| Stop
 ```
 
-| Design choice | What the runner enforces |
-|---|---|
-| **One approval tied to a specific change** | The approved contract binds the criteria, ordered tasks, file ownership, checks, base commit, provider, and container image. An interrupted run can resume the same contract. |
-| **Separate model sessions and permissions** | Test author, implementer, and reviewer get fresh sessions with role-specific handoffs and no tool access. The runner validates proposed edits against exact file allowlists. The implementer cannot edit tests or the approval contract. |
-| **Verification outside the model** | Approved commands run in offline Linux containers with read-only source. For optional private checks, each candidate process receives one JSON input; comparison to the expected result happens outside the container. |
-| **Evidence tied to the result** | The runner saves Markdown and JSON with check commands and outcomes, snapshot identifiers, review findings, repair history, and available model usage. A failed required gate blocks publication. |
+Both repair loops have limits. If a required check or review finding remains unresolved, `/go` stops instead of copying the candidate into your checkout.
 
-Publication leaves changes in the local working tree for inspection. The workflow does not push or deploy.
+## Who can change what
+
+| Role | Responsibility and boundary |
+|---|---|
+| **You and the OpenCode coordinator** | Agree on what success looks like before implementation. Approval binds the scope, file ownership, and checks to a specific Git commit, model provider, and container image. An interrupted run can resume under that same approval. |
+| **Test author** | Proposes changes to assigned test files and supplies private cases when configured. A review finding about a test goes back to the test author. |
+| **Implementer** | Reads the relevant code and visible tests, then proposes changes only to assigned product files. The runner rejects edits to tests, protected files, or the approval contract. |
+| **Reviewer** | Starts in a fresh session, inspects the integrated changes and check results, and reports findings without editing files. |
+| **Node.js runner** | Gives workers scoped context and no tool access. It validates proposed edits against exact file paths, runs the approved checks, and decides whether the result can be copied into your checkout. |
+
+## What the tests prove
+
+Take a bug where an empty name should produce `Hello, stranger!`. The test author writes an assertion for that output before the implementer writes the fix.
+
+1. **Show the bug first.** For tasks that require an expected failure, the runner checks that the new assertion fails on the existing code for the expected reason. A broken test runner or a test that already passes does not count.
+2. **Show the fix works without breaking other behavior.** Focused checks give fast feedback on the current task. After all tasks pass, the runner reruns the focused checks and the full suite on the combined change to catch regressions and interactions between tasks.
+3. **Check extra cases without sharing the answers.** When private checks are configured, the candidate receives one JSON input at a time. Expected answers stay outside the container, where the runner compares them with the output. Private checks run for the task and again on the combined change.
+
+Docker gives generated code and tests a separate execution environment: Linux containers run offline with a read-only source mount, and the run records the image used. That makes the checks easier to reproduce and keeps the test process from rewriting what it is meant to verify. The tradeoff is that tools and dependencies must already be in the image, and checks must work offline.
+
+Tests show whether the agreed behavior holds; fresh review can catch problems the assertions missed. The Markdown and JSON reports tie check results, review findings, and repair attempts to the exact candidate that was checked. That gives a human enough context to review the change and understand why it passed.
 
 ## Reproduce the checks
 
