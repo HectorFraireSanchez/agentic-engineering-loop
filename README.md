@@ -1,9 +1,10 @@
 # agent-skills commands adapted for OpenCode (and Codex)
 
-This folder records a one-time setup: the lifecycle commands from
+This repository contains the lifecycle commands from
 [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) adapted to run as OpenCode
 slash commands and Codex `$` skills, plus `/go` (`$go`), a one-shot command written here that chains
-the whole process.
+the whole process. It also contains the shared workflow skills, so you can edit and replace them
+one at a time.
 
 Installed on 2026-12-20 from the `commands/` and `agents/` folders of the upstream repo (`main`
 branch). `/go` and `$go` are not upstream — they were built on top of the same skills.
@@ -20,41 +21,42 @@ branch). `/go` and `$go` are not upstream — they were built on top of the same
 3. **Made wording changes only where the original assumed another tool.**
    - OpenCode: "spawn the `x` subagent" now points at OpenCode's `subagent` tool with the installed
      agent ID.
-   - Codex: the 3 commands that rely on personas (`ship`, `a11y`, `webperf`) run the audit inline
-     using the matching skill instead.
+   - Codex: `a11y` and `webperf` run inline using the matching skill. `ship` and `go` use parallel
+     specialist passes when subagents are available and run those passes inline otherwise.
 4. **Added explicit `$ARGUMENTS` to `/build`** so `/build auto` selects autonomous mode.
 5. **Built the Codex versions as skills, not slash commands.** Codex 0.177.4 no longer supports
    `~/.codex/prompts/*.md` custom-prompt slash commands (deprecated by OpenAI). Skills, invoked with
    `$name` or picked from `/skills`, are the replacement. They are marked "explicit invocation only"
    so they never trigger by accident.
-6. **Left the underlying workflow skills alone.** They were already installed in `~/.agents/skills`
-   (read by both OpenCode and Codex).
+6. **Copied the shared workflow skills** from `~/.agents/skills`, including their scripts and
+   references. The bundled project-instructions guidance uses `AGENTS.md`. The accessibility skill
+   refers to the bundled OpenCode persona by name rather than relying on the upstream directory layout.
 7. **Wrote `/go` and `$go`** — one command that runs constraints → spec → plan → one approval →
    every task → review and fix → ship gate, stopping only where it needs a human decision.
 8. **Verified** (results at the end of this file).
 
-No existing file was edited or deleted. Every path listed below is a new file, and no config file
-(`opencode.json`, `config.toml`) references any of them — the commands and skills are discovered from
-their folders.
+The original install added the command, subagent, and Codex skill files listed below. OpenCode and
+Codex discover them from their folders without entries in `opencode.json` or `config.toml`.
 
 ---
 
-## Where everything lives
+## Repository and installation paths
 
-| What | Path |
-|---|---|
-| This record | `README.md` |
-| OpenCode commands | `~/.config/opencode/commands/` |
-| OpenCode subagents | `~/.config/opencode/agents/` |
-| Codex skills | `~/.codex/skills/<name>/` |
-| Shared workflow skills (dependency, untouched) | `~/.agents/skills/` |
-| Codex built-in skills (untouched) | `~/.codex/skills/.system/` |
+| What | Editable copy in this repository | Active per-user location |
+|---|---|---|
+| OpenCode commands | [`opencode/commands/`](opencode/commands/) | `~/.config/opencode/commands/` |
+| OpenCode subagents | [`opencode/agents/`](opencode/agents/) | `~/.config/opencode/agents/` |
+| Codex command skills | [`codex/skills/`](codex/skills/) | `~/.codex/skills/` |
+| Shared workflow skills | [`skills/`](skills/) | `~/.agents/skills/` |
+
+Here `~` means your home directory (`$env:USERPROFILE` in PowerShell). The repository copies are
+editing and installation sources. Editing them does not update the active versions.
 
 ---
 
 ## Files added
 
-### OpenCode commands — `~/.config/opencode/commands/`
+### OpenCode commands — `opencode/commands/`
 
 | File | Command | Uses |
 |---|---|---|
@@ -70,7 +72,7 @@ their folders.
 | `ship.md` | `/ship` | skill `shipping-and-launch` + subagents `code-reviewer`, `security-auditor`, `test-engineer` in parallel |
 | `go.md` | `/go`, `/go <what to build>` | all of the above, restated in one command |
 
-### OpenCode subagents — `~/.config/opencode/agents/`
+### OpenCode subagents — `opencode/agents/`
 
 Each is a single Markdown file whose frontmatter `name` is the agent ID used by the `subagent` tool.
 
@@ -82,7 +84,7 @@ Each is a single Markdown file whose frontmatter `name` is the agent ID used by 
 | `accessibility-auditor.md` | `accessibility-auditor` | `/a11y`, `/go` |
 | `web-performance-auditor.md` | `web-performance-auditor` | `/webperf`, `/go` |
 
-### Codex skills — `~/.codex/skills/<name>/`
+### Codex command skills — `codex/skills/<name>/`
 
 Eleven folders: `spec`, `plan`, `build`, `test`, `review`, `constraints`, `code-simplify`, `a11y`,
 `webperf`, `ship`, `go`. Each folder contains exactly two files:
@@ -91,6 +93,42 @@ Eleven folders: `spec`, `plan`, `build`, `test`, `review`, `constraints`, `code-
   invokes `$name`") plus the instructions.
 - `agents/openai.yaml` — `policy.allow_implicit_invocation: false`, which is what makes them
   explicit-invocation-only.
+
+### Shared workflow skills — `skills/<name>/`
+
+The 26 skill folders cover the commands' direct and indirect workflow dependencies, plus
+`using-agent-skills` for workflow discovery. Each folder has a `SKILL.md` and includes any installed
+supporting files such as `references/`, `scripts/`, or examples.
+
+| Area | Skill folders |
+|---|---|
+| Discovery and design | `using-agent-skills`, `interview-me`, `idea-refine`, `spec-driven-development`, `planning-and-task-breakdown`, `context-engineering`, `api-and-interface-design`, `documentation-and-adrs`, `source-driven-development` |
+| Building and testing | `constraint-driven-development`, `incremental-implementation`, `test-driven-development`, `browser-testing-with-devtools`, `debugging-and-error-recovery`, `doubt-driven-development`, `git-workflow-and-versioning`, `deprecation-and-migration` |
+| Review and release | `code-review-and-quality`, `code-simplification`, `security-and-hardening`, `performance-optimization`, `accessibility-engineering`, `frontend-ui-engineering`, `observability-and-instrumentation`, `ci-cd-and-automation`, `shipping-and-launch` |
+
+The snapshots do not bundle the OpenCode or Codex runtimes or external tools used by some skills,
+such as Chrome DevTools MCP for browser tests or a project's test runner.
+
+## Install or replace individual items
+
+Copy the file or folder you want from the repository to its corresponding location in the table
+above. For a skill, copy the **whole named folder** so its local references, scripts, and metadata
+stay together. To install both platforms from scratch, copy the contents of all four source
+directories into their matching destinations.
+
+For an existing skill, move its installed folder to a backup location outside the skill discovery
+directories before copying the replacement. This avoids keeping stale files from the old skill or
+loading two versions. For example, after backing up the installed `test-driven-development` folder,
+run this from the repository root:
+
+```powershell
+Copy-Item -LiteralPath '.\skills\test-driven-development' -Destination "$env:USERPROFILE\.agents\skills\test-driven-development" -Recurse
+```
+
+Keep the skill directory and the `name` in `SKILL.md` the same unless you also update every command
+or skill that refers to it. To roll back, move the replacement out and restore the backup to its
+original path. Use `/reload` in OpenCode if an edit is not picked up, and start a new Codex session
+after replacing its skills.
 
 ---
 
@@ -163,51 +201,38 @@ one of the individual commands, make the matching change in `go.md` and `go/SKIL
 
 ## How to uninstall
 
-Deleting files is all it takes, because only new files were added. Keep whichever you still want.
-
-Remove all OpenCode commands (including `go.md`):
+To uninstall only `/go` and `$go`:
 
 ```powershell
-Remove-Item "$env:USERPROFILE\.config\opencode\commands\*.md"
+Remove-Item -LiteralPath "$env:USERPROFILE\.config\opencode\commands\go.md"
+Remove-Item -LiteralPath "$env:USERPROFILE\.codex\skills\go" -Recurse
 ```
 
-Remove all OpenCode subagents:
+To uninstall the full adaptation, run the following from the repository root. It targets only the
+installed names listed in this repository and previews the removals with `-WhatIf`. Back up any
+local edits you want to keep, then rerun without `-WhatIf` when the preview is correct.
 
 ```powershell
-Remove-Item "$env:USERPROFILE\.config\opencode\agents\*.md"
+$commandNames = 'spec','plan','build','test','review','constraints','code-simplify','a11y','webperf','ship','go'
+$agentNames = 'code-reviewer','security-auditor','test-engineer','accessibility-auditor','web-performance-auditor'
+foreach ($name in $commandNames) {
+    $command = "$env:USERPROFILE\.config\opencode\commands\$name.md"
+    $skill = "$env:USERPROFILE\.codex\skills\$name"
+    if (Test-Path -LiteralPath $command) { Remove-Item -LiteralPath $command -WhatIf }
+    if (Test-Path -LiteralPath $skill) { Remove-Item -LiteralPath $skill -Recurse -WhatIf }
+}
+foreach ($name in $agentNames) {
+    $agent = "$env:USERPROFILE\.config\opencode\agents\$name.md"
+    if (Test-Path -LiteralPath $agent) { Remove-Item -LiteralPath $agent -WhatIf }
+}
 ```
 
-Remove all Codex command skills:
-
-```powershell
-Remove-Item -Recurse -Force "$env:USERPROFILE\.codex\skills\spec","$env:USERPROFILE\.codex\skills\plan","$env:USERPROFILE\.codex\skills\build","$env:USERPROFILE\.codex\skills\test","$env:USERPROFILE\.codex\skills\review","$env:USERPROFILE\.codex\skills\constraints","$env:USERPROFILE\.codex\skills\code-simplify","$env:USERPROFILE\.codex\skills\a11y","$env:USERPROFILE\.codex\skills\webperf","$env:USERPROFILE\.codex\skills\ship","$env:USERPROFILE\.codex\skills\go"
-```
-
-Delete just one, e.g.:
-
-```powershell
-Remove-Item "$env:USERPROFILE\.config\opencode\commands\go.md"
-Remove-Item -Recurse -Force "$env:USERPROFILE\.codex\skills\go"
-```
-
-This folder (the README) can be deleted entirely; nothing depends on it.
-
-The wildcard commands remove every `.md` in those two folders. If you have added commands or agents
-of your own there, delete the eleven and five files named above instead of using the wildcards.
-
-After removing OpenCode files, run `/reload` (or reopen OpenCode). After removing Codex skills, start
-a new Codex session.
-
-### What is left untouched
-
-- `~/.agents/skills/` — the workflow skills the commands load. Leave them: other sessions use them,
-  and the commands are thin wrappers around them.
-- `~/.codex/skills/.system/` — Codex's built-in skills.
-- `~/.config/opencode/opencode.json` and `~/.codex/config.toml` — never referenced by this setup.
-
-If you delete the subagent files but keep the commands, `/ship`, `/a11y`, `/webperf`, and `/go` still
-run, but they do the review work themselves instead of delegating. The upstream `agents/` folder has
-the originals if you want them back.
+The original adaptation reused `~/.agents/skills/`, so the uninstall above leaves shared skills
+available to other workflows. If you installed a shared skill only for this adaptation, you can
+remove that named folder from `~/.agents/skills/` too. If you replaced a pre-existing shared skill,
+restore your backup instead. Codex's `.system` skills, both platforms' config files, and project
+artifacts generated by the commands are separate from this installation. After uninstalling, use
+`/reload` in OpenCode and start a new Codex session.
 
 ---
 
@@ -225,8 +250,7 @@ the originals if you want them back.
   upstream repo changes a command, edit the matching file by hand. TOML→Markdown conversion is
   trivial: frontmatter `description` + body = the TOML `prompt` text. `/go` has no upstream, so it
   only needs editing if you change one of the commands it restates.
-- **Dependencies:** the commands expect the upstream skills in `~/.agents/skills/`. If you remove
-  those, commands will still run but the agent will lack the workflow instructions they refer to.
+- **Upstream license:** see [`LICENSE`](LICENSE) for the MIT notice from `addyosmani/agent-skills`.
 - **Tested:** in OpenCode, all 11 commands and 5 subagents are listed; `/build auto` and plain
   `/build` were run in an empty throwaway project and behaved as designed (loaded the right skills,
   stopped because no spec existed). In Codex, all 11 skills were listed via its skills API with zero
